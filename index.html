@@ -1065,10 +1065,11 @@
     { id:'parrillas', short:'Parrillas', title:'Carnes a la Parrilla', kicker:'Parrillas con', word:'CARÁCTER',
       note:'Cortes, anticuchos y brochetas sobre brasa viva.',
       items:[
-        { name:'Parrilla Donde Hernan', price:140, featured:true, badge:'Especialidad de la Casa' },
-        { name:'Parrilla simple', price:30 },
-        { name:'Parrilla mixta', price:60 },
-        { name:'Parrilla familiar', price:99 },
+        { name:'Parrilla Donde Hernan', desc:'1 churrasco + 1 chuleta + 1/4 de pollo + 1 parrilla de res + 3 anticuchos + 10 mollejas + 4 chorizos + 8 alitas a la parrilla', price:140, featured:true, badge:'Especialidad de la Casa' },
+        // Orden de la carta (pág. 2). Familiar y simple fijan su id para no alterar los carritos guardados.
+        { id:'parrillas-3', name:'Parrilla familiar', desc:'1 parrilla de res + 1 chuleta + 10 mollejitas + 1/4 de pollo + 2 palitos de anticucho + 4 chorizos', price:99 },
+        { name:'Parrilla mixta', desc:'1/2 parrilla + 5 mollejas + 1 anticucho + 1/8 de pollo + 1 chuleta + 2 chorizos', price:60 },
+        { id:'parrillas-1', name:'Parrilla simple', price:30 },
         { name:'Chuleta a la parrilla', price:28 },
         { name:'Mollejitas a la parrilla', price:22 },
         { name:'Anticuchos a la parrilla', price:25 },
@@ -1157,7 +1158,7 @@
         { group:'Cócteles' },
         { name:'Pisco sour', price:13 },
         { name:'Chilcano de pisco', price:13 },
-        { name:'Daiquiri de durazno', price:13.90 },
+        { name:'Daiquiri de durazno', price:13 },
         { name:'Cuba libre', price:13 },
         { name:'Algarrobina', price:13 },
         { name:'Piña colada', price:13 },
@@ -1213,7 +1214,7 @@
     let k = 0;
     ch.items.forEach(it => {
       if (it.group) return;
-      it.id = `${ch.id}-${k}`; it.k = ++k; it.chapter = ch;
+      it.id = it.id || `${ch.id}-${k}`; it.k = ++k; it.chapter = ch;
       if (it.sizes) it.sizes = it.sizes.map(([label, price]) => ({ label, price }));
       PRODUCTS.set(it.id, it);
     });
@@ -1329,7 +1330,107 @@
   video.addEventListener('loadedmetadata', showStartFrame);
   video.addEventListener('pause', showStartFrame);
   if (video.readyState >= 1) showStartFrame();
-  function syncVideo() {
+
+  /* ---------------------------------------------------------
+     4b. PERFIL DE RENDIMIENTO (Etapa B)
+     Por defecto siempre se usa la experiencia original. El perfil "limitado"
+     solo puede activarse en dispositivos táctiles sin cursor y únicamente
+     cuando las mediciones reales tomadas mientras se desliza la portada
+     demuestran que no la sostienen. Una vez activado no se revierte durante
+     la visita y se recuerda 7 días. No cambia nada visible: solo evita
+     búsquedas simultáneas del video y trabajo redundante del hilo principal.
+     --------------------------------------------------------- */
+  const perf = (() => {
+    const KEY = 'dh_perf_v1', TTL = 7 * 864e5;
+    const st = { mode: 'original', why: '', limited: false, narrow: isMobile() };
+
+    const eligible = window.matchMedia('(pointer: coarse)').matches && window.matchMedia('(hover: none)').matches;
+    const activate = (why, persist = true) => {
+      if (st.limited) return;
+      st.limited = true; st.mode = 'limitado'; st.why = why;
+      if (persist) store.set(KEY, { mode: 'limitado', why, t: Date.now() });
+    };
+    window.addEventListener('resize', () => { st.narrow = isMobile(); });
+
+    if (!eligible || reduceMotion) return st;
+    const saved = store.get(KEY, null);
+    if (saved && saved.mode === 'limitado' && Date.now() - saved.t < TTL) { activate('recordado: ' + saved.why, false); return st; }
+
+    // Pistas de hardware: solo ajustan los umbrales (máx. 35 %), nunca deciden.
+    let hint = 1;
+    if (navigator.deviceMemory && navigator.deviceMemory <= 4) hint *= 0.85;
+    if (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) hint *= 0.9;
+    if (navigator.connection && navigator.connection.saveData) hint *= 0.9;
+    try {
+      navigator.mediaCapabilities && navigator.mediaCapabilities.decodingInfo({ type: 'file',
+        video: { contentType: 'video/mp4; codecs="avc1.640028"', width: 1920, height: 1080, bitrate: 5300000, framerate: 24 } })
+        .then(r => { if (r && r.supported && !r.smooth) hint *= 0.85; }).catch(() => {});
+    } catch (e) {}
+
+    // Evidencia medida durante el deslizamiento real de la portada (sin trabajo extra).
+    const ev = { ticks: 0, jank: 0, issued: 0, done: 0, aborted: 0, lat: [], lt: 0, t0: 0 };
+    let evaluating = true, pending = 0, lastY = -1, heroEnd = 0;
+    const measureHero = () => { const s = $('#experiencia'); heroEnd = s.offsetTop + s.offsetHeight - window.innerHeight; };
+    measureHero(); window.addEventListener('resize', measureHero);
+    video.addEventListener('seeking', () => { if (!evaluating) return; ev.issued++; if (pending) ev.aborted++; pending = performance.now(); });
+    video.addEventListener('seeked', () => { if (!evaluating || !pending) return; ev.done++; ev.lat.push(performance.now() - pending); pending = 0; });
+    let lto = null;
+    try { lto = new PerformanceObserver(l => l.getEntries().forEach(e => { ev.lt += e.duration; })); lto.observe({ type: 'longtask', buffered: false }); } catch (e) {}
+    const stop = () => { evaluating = false; if (lto) lto.disconnect(); };
+    // Ventanas sucesivas de ~1,5 s de deslizamiento por la portada (máx. 6): el lag suele
+    // aparecer en los tramos rápidos, no en el primer gesto lento.
+    let windows = 0;
+    const decide = () => {
+      hint = Math.max(0.65, hint);
+      windows++; st.ventanas = windows;
+      const med = ev.lat.length ? ev.lat.slice().sort((a, b) => a - b)[ev.lat.length >> 1] : 0;
+      const abort = ev.issued ? ev.aborted / ev.issued : 0;
+      const jank = ev.ticks ? ev.jank / ev.ticks : 0;
+      const ltps = ev.lt / Math.max(1, (performance.now() - ev.t0) / 1000);
+      st.evidence = { busqueda_mediana_ms: Math.round(med), canceladas: +abort.toFixed(2), cuadros_lentos: +jank.toFixed(2), tareas_largas_ms_s: Math.round(ltps), pista: +hint.toFixed(2) };
+      if (med >= 55 * hint) activate('búsquedas lentas');
+      else if (abort >= 0.15 * hint) activate('búsquedas canceladas'); // capaces medidos: ≤ 1 %
+      else if (jank >= 0.12 * hint) activate('cuadros perdidos');
+      else if (ltps >= 180 * hint) activate('hilo principal saturado');
+      if (st.limited || windows >= 6) { stop(); return; }
+      Object.assign(ev, { ticks: 0, jank: 0, issued: 0, done: 0, aborted: 0, lat: [], lt: 0, t0: 0 });
+    };
+    // Se llama desde el reloj de GSAP que ya existe: cuenta solo cuadros con scroll dentro de la portada.
+    st.sample = (time, deltaTime) => {
+      if (!evaluating) return;
+      const y = window.scrollY;
+      if (y !== lastY && y <= heroEnd) {
+        if (!ev.t0) ev.t0 = performance.now();
+        ev.ticks++; if (deltaTime > 34) ev.jank++;
+      }
+      lastY = y;
+      if (ev.ticks >= 90 && ev.issued >= 12) decide();
+      else if (y > heroEnd + window.innerHeight && ev.ticks >= 30 && ev.issued >= 12) decide();
+    };
+    return st;
+  })();
+
+  // Perfil limitado: una sola búsqueda en curso, misma curva de suavizado (0,22 por cuadro
+  // de 60 Hz) compensando los cuadros esperados, y sin repetir el cuadro que ya se ve.
+  const HERO_FPS = 24; // cuadros por segundo de donde-hernan-hero-scroll.mp4
+  let lastSeekTime = 0;
+  function syncVideoLimited(time) {
+    const d = video.duration;
+    if (!d || isNaN(d) || video.seeking) return;
+    const cur = video.currentTime;
+    const diff = targetTime - cur;
+    const frameOf = t => Math.floor(t * HERO_FPS + 1e-6);
+    if (Math.abs(diff) < 0.012 || frameOf(cur) === frameOf(targetTime)) { lastSeekTime = time; return; } // ya se ve el cuadro final
+    const ticks = Math.min(30, Math.max(1, Math.round((time - lastSeekTime) * 60)));
+    const next = Math.abs(diff) > 2.5 ? targetTime : cur + diff * (1 - Math.pow(0.78, ticks));
+    if (frameOf(next) === frameOf(cur)) return; // todavía no cambia de cuadro: no decodificar de nuevo
+    lastSeekTime = time;
+    video.currentTime = next;
+  }
+
+  function syncVideo(time, deltaTime) {
+    if (perf.limited) return syncVideoLimited(time);
+    if (perf.sample) perf.sample(time, deltaTime);
     const d = video.duration;
     if (!d || isNaN(d)) return;
     const diff = targetTime - video.currentTime;
@@ -1345,7 +1446,8 @@
     const canvas = $('#embers');
     const ctx = canvas.getContext('2d');
     let w = 0, h = 0, dpr = 1, parts = [], running = false, intensity = 1, raf = 0;
-    const N = () => (isMobile() ? 26 : 58);
+    // Perfil limitado: el ancho se lee solo al redimensionar (leerlo en cada cuadro fuerza un layout).
+    const N = () => ((perf.limited ? perf.narrow : isMobile()) ? 26 : 58);
     function resize() {
       dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       w = canvas.clientWidth; h = canvas.clientHeight;
@@ -1498,9 +1600,16 @@
      ========================================================= */
   const ringArc = $('#ring-arc'), ringPct = $('#ring-pct');
   const RING = 182.2;
+  let ringOff = '', ringTxt = '';
   function updateRing() {
     const max = document.documentElement.scrollHeight - window.innerHeight;
     const p = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+    if (perf.limited) { // perfil limitado: solo escribe cuando el valor cambia
+      const off = String(RING * (1 - p)), txt = Math.round(p * 100) + '%';
+      if (off !== ringOff) { ringOff = off; ringArc.style.strokeDashoffset = off; }
+      if (txt !== ringTxt) { ringTxt = txt; ringPct.textContent = txt; }
+      return;
+    }
     ringArc.style.strokeDashoffset = String(RING * (1 - p));
     ringPct.textContent = Math.round(p * 100) + '%';
   }
@@ -1530,7 +1639,7 @@
     const c = CH(p.ch);
     return { ...p, i, n: String(i + 1).padStart(2, '0'), kicker: p.kicker || c.kicker, word: p.word || c.word,
       note: p.note !== undefined ? p.note : c.note,
-      img: i === 0 ? "carta/pagina-01.png" : `carta/pagina-${String(i + 1).padStart(2, '0')}.webp`, hd: i === 0 ? "carta/pagina-01-hd.png" : `carta/pagina-${String(i + 1).padStart(2, '0')}-hd.webp`,
+      img: `carta/pagina-${String(i + 1).padStart(2, '0')}.jpg`, hd: `carta/pagina-${String(i + 1).padStart(2, '0')}-hd.jpg`,
       items: c.items.filter(it => it.group ? !p.from : (!p.from || (it.k >= p.from && it.k <= p.to))) };
   });
   const TOTAL = PAGES.length;
