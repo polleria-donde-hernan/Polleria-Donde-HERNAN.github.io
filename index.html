@@ -568,7 +568,7 @@
         <circle cx="75" cy="75" r="72" stroke="rgba(229,184,105,.14)"></circle>
         <circle id="loader-arc" cx="75" cy="75" r="72" stroke="#E5B869" stroke-linecap="round" stroke-dasharray="452.4" stroke-dashoffset="452.4" style="transition:stroke-dashoffset .5s ease"></circle>
       </svg>
-      <img src="logo.png" alt="Donde Hernan · Pollos &amp; Parrillas" width="116" height="116">
+      <picture><source media="(max-width: 767px)" srcset="logo-movil.png"><img src="logo.png" alt="Donde Hernan · Pollos &amp; Parrillas" width="116" height="116"></picture>
     </div>
     <p class="loader-text">Encendiendo la brasa</p>
   </div>
@@ -579,7 +579,7 @@
   <nav class="glass mx-auto max-w-[1400px] h-16 rounded-full flex items-center justify-between pl-5 pr-2 md:pl-7" aria-label="Principal">
     <a href="#experiencia" class="shrink-0 flex items-center gap-1.5 md:gap-2" aria-label="Donde Hernan, ir al inicio">
       <img src="pollo-mini.png" alt="" class="brand-mascot" width="158" height="160" aria-hidden="true">
-      <img src="letras.png" alt="Donde Hernan" class="brand-white h-8 md:h-10 w-auto" width="2038" height="772">
+      <picture><source media="(max-width: 767px)" srcset="letras-movil.png"><img src="letras.png" alt="Donde Hernan" class="brand-white h-8 md:h-10 w-auto" width="2038" height="772"></picture>
     </a>
     <ul class="nav-glass hidden lg:flex" id="nav-glass">
       <li aria-hidden="true" class="nav-ind" id="nav-ind"></li>
@@ -806,7 +806,8 @@
       <div class="md:col-span-5 relative">
         <div class="mascot-wrap">
           <div class="halo" aria-hidden="true"></div>
-          <video src="pollo-animado.mp4" poster="pollo.png" autoplay loop muted playsinline preload="metadata" style="mix-blend-mode: lighten;" aria-label="Mascota de Donde Hernan guiñando el ojo"></video>
+          <video src="pollo-animado.mp4" autoplay loop muted playsinline preload="metadata" style="mix-blend-mode: lighten;" aria-label="Mascota de Donde Hernan guiñando el ojo"></video>
+          <script>document.currentScript.previousElementSibling.poster = matchMedia('(max-width: 767px)').matches ? 'pollo-movil.webp' : 'pollo.png';</script>
         </div>
       </div>
       <div class="md:col-span-7 px-7 pb-10 md:p-14 lg:p-20 -mt-6 md:mt-0">
@@ -854,7 +855,7 @@
       <div class="lg:col-span-5" data-reveal>
         <div class="rounded-[28px] bg-elev border border-gold/10 p-6 md:p-9 h-full flex flex-col">
           <div class="flex items-center gap-4 pb-4">
-            <img src="logo.png" alt="" class="w-14 h-14" loading="lazy" width="56" height="56">
+            <picture><source media="(max-width: 767px)" srcset="logo-movil.png"><img src="logo.png" alt="" class="w-14 h-14" loading="lazy" width="56" height="56"></picture>
             <div>
               <p class="font-display text-[24px] leading-tight">Donde Hernan</p>
               <p class="text-[11px] tracking-[.26em] uppercase text-gold/80">Pollos &amp; Parrillas</p>
@@ -890,7 +891,7 @@
     <div class="grid sm:grid-cols-2 lg:grid-cols-12 gap-x-10 gap-y-12">
       <div class="lg:col-span-3">
         <p class="text-[10.5px] tracking-[.28em] uppercase text-gold mb-5">Donde Hernan</p>
-        <img src="logo.png" alt="Donde Hernan · Pollos &amp; Parrillas" class="w-24 h-24 md:w-28 md:h-28" loading="lazy" width="112" height="112">
+        <picture><source media="(max-width: 767px)" srcset="logo-movil.png"><img src="logo.png" alt="Donde Hernan · Pollos &amp; Parrillas" class="w-24 h-24 md:w-28 md:h-28" loading="lazy" width="112" height="112"></picture>
         <p class="mt-5 text-[15px] text-ivory/80">Pollos &amp; Parrillas · Con sabor a brasa</p>
       </div>
       <div class="lg:col-span-2">
@@ -994,7 +995,7 @@
 
   <div class="drawer-body">
     <div id="cart-empty" class="text-center py-10">
-      <img src="pollo.png" alt="" class="w-32 h-32 mx-auto object-contain opacity-90" loading="lazy" width="128" height="128">
+      <picture><source media="(max-width: 767px)" srcset="pollo-movil.webp"><img src="pollo.png" alt="" class="w-32 h-32 mx-auto object-contain opacity-90" loading="lazy" width="128" height="128"></picture>
       <p class="font-display text-[26px] mt-4">Tu pedido está vacío</p>
       <p class="text-[14px] text-ivory/55 mt-2">Explora la carta y agrega tus favoritos.</p>
       <button type="button" class="btn btn-ghost mt-6" id="empty-explore">Explorar la carta</button>
