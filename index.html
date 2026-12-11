@@ -1414,6 +1414,69 @@
     return st;
   })();
 
+  /* ---------------------------------------------------------
+     4c. PRIORIDAD DEL VIDEO DE PORTADA CON RED LENTA (solo táctiles, nunca escritorio)
+     Actúa únicamente mientras el video de portada no ha terminado de descargarse;
+     con buena conexión termina antes de que se note y no cambia nada.
+     · No pide cuadros que aún no llegaron: cada búsqueda a una zona sin descargar
+       cancela la descarga y la reinicia en otro punto. Muestra el cuadro descargado
+       más cercano y avanza a medida que llegan datos (mismo video, misma calidad).
+       Si la descarga deja de avanzar 2,5 s, se desactiva y vuelve al comportamiento original.
+     · El video de la mascota espera a que termine la portada (o a que el usuario
+       salga de ella o se acerque a la mascota); mientras tanto se ve su imagen de siempre.
+     --------------------------------------------------------- */
+  const heroNet = (() => {
+    const st = { on: window.matchMedia('(pointer: coarse)').matches && window.matchMedia('(hover: none)').matches,
+                 full: false, end: 0, grew: 0, clamped: 0 };
+    const contigEnd = () => { // fin del tramo descargado continuo desde el inicio del video
+      try { const b = video.buffered; for (let i = 0; i < b.length; i++) if (b.start(i) <= VIDEO_START + 0.05) return b.end(i); } catch (e) {}
+      return 0;
+    };
+    const update = () => {
+      if (st.full) return;
+      const e = contigEnd();
+      if (e > st.end + 0.01) { st.end = e; st.grew = performance.now(); }
+      if (video.duration && e >= video.duration - 0.1) { st.full = true; release(); }
+    };
+    // El reloj empieza cuando el navegador ya conoce el video; desde ahí, 2,5 s sin datos nuevos = detenida.
+    const stalled = () => st.grew > 0 && performance.now() - st.grew > 2500;
+    const releases = [];
+    const release = () => { while (releases.length) releases.shift()(); };
+    st.target = t => {
+      if (!st.on || st.full) return t;
+      update();
+      if (st.full || stalled()) { release(); return t; } // la descarga no avanza: comportamiento original
+      const lim = Math.max(VIDEO_START, st.end - 0.5); // margen: cuadros ya completos, búsqueda inmediata
+      if (t > lim) { st.clamped++; return lim; }
+      return t;
+    };
+    if (!st.on) return st;
+    const started = () => { if (!st.grew) st.grew = performance.now(); update(); };
+    video.addEventListener('loadedmetadata', started); if (video.readyState >= 1) started();
+    video.addEventListener('progress', update);
+
+    // Video de la mascota: espera su turno sin competir con la portada.
+    const mv = $('.mascot-wrap video'), src = mv && mv.getAttribute('src');
+    if (mv && src) {
+      mv.removeAttribute('src'); mv.load(); // se mantiene su imagen (poster)
+      let done = false, io = null;
+      const resume = () => {
+        if (done) return; done = true;
+        if (io) io.disconnect(); window.removeEventListener('scroll', onScroll);
+        mv.setAttribute('src', src); mv.load();
+      };
+      releases.push(resume);
+      const hero = $('#experiencia');
+      const onScroll = () => { if (window.scrollY > hero.offsetTop + hero.offsetHeight - window.innerHeight * 0.5) resume(); };
+      window.addEventListener('scroll', onScroll, { passive: true });
+      if ('IntersectionObserver' in window) { io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) resume(); }, { rootMargin: '200% 0px' }); io.observe(mv); }
+      else resume();
+      setTimeout(() => { if (stalled()) resume(); }, 6000); // red atascada: no retener la mascota
+    }
+    update();
+    return st;
+  })();
+
   // Perfil limitado: una sola búsqueda en curso, misma curva de suavizado (0,22 por cuadro
   // de 60 Hz) compensando los cuadros esperados, y sin repetir el cuadro que ya se ve.
   const HERO_FPS = 24; // cuadros por segundo de donde-hernan-hero-scroll.mp4
@@ -1422,12 +1485,12 @@
     const d = video.duration;
     if (!d || isNaN(d)) return;
     if (video.seeking && time - lastSeekTime < 0.5) return; // búsqueda colgada > 0,5 s (red atascada): se reintenta
-    const cur = video.currentTime;
-    const diff = targetTime - cur;
+    const cur = video.currentTime, tt = heroNet.target(targetTime);
+    const diff = tt - cur;
     const frameOf = t => Math.floor(t * HERO_FPS + 1e-6);
-    if (Math.abs(diff) < 0.012 || frameOf(cur) === frameOf(targetTime)) { lastSeekTime = time; return; } // ya se ve el cuadro final
+    if (Math.abs(diff) < 0.012 || frameOf(cur) === frameOf(tt)) { lastSeekTime = time; return; } // ya se ve el cuadro final
     const ticks = Math.min(30, Math.max(1, Math.round((time - lastSeekTime) * 60)));
-    const next = Math.abs(diff) > 2.5 ? targetTime : cur + diff * (1 - Math.pow(0.78, ticks));
+    const next = Math.abs(diff) > 2.5 ? tt : cur + diff * (1 - Math.pow(0.78, ticks));
     if (frameOf(next) === frameOf(cur)) return; // todavía no cambia de cuadro: no decodificar de nuevo
     lastSeekTime = time;
     video.currentTime = next;
@@ -1438,10 +1501,11 @@
     if (perf.sample) perf.sample(time, deltaTime);
     const d = video.duration;
     if (!d || isNaN(d)) return;
-    const diff = targetTime - video.currentTime;
+    const tt = heroNet.target(targetTime);
+    const diff = tt - video.currentTime;
     if (Math.abs(diff) < 0.012) return;
     if (video.seeking && Math.abs(diff) < 0.6) return;
-    video.currentTime = Math.abs(diff) > 2.5 ? targetTime : video.currentTime + diff * 0.22;
+    video.currentTime = Math.abs(diff) > 2.5 ? tt : video.currentTime + diff * 0.22;
   }
 
   /* =========================================================
