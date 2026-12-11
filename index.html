@@ -1341,7 +1341,7 @@
      búsquedas simultáneas del video y trabajo redundante del hilo principal.
      --------------------------------------------------------- */
   const perf = (() => {
-    const KEY = 'dh_perf_v1', TTL = 7 * 864e5;
+    const KEY = 'dh_perf_v2', TTL = 7 * 864e5; // v2: descarta decisiones guardadas por el detector anterior
     const st = { mode: 'original', why: '', limited: false, narrow: isMobile() };
 
     const eligible = window.matchMedia('(pointer: coarse)').matches && window.matchMedia('(hover: none)').matches;
@@ -1372,8 +1372,11 @@
     let evaluating = true, pending = 0, lastY = -1, heroEnd = 0;
     const measureHero = () => { const s = $('#experiencia'); heroEnd = s.offsetTop + s.offsetHeight - window.innerHeight; };
     measureHero(); window.addEventListener('resize', measureHero);
-    video.addEventListener('seeking', () => { if (!evaluating) return; ev.issued++; if (pending) ev.aborted++; pending = performance.now(); });
-    video.addEventListener('seeked', () => { if (!evaluating || !pending) return; ev.done++; ev.lat.push(performance.now() - pending); pending = 0; });
+    // Solo cuentan las búsquedas a cuadros ya descargados: si esperan a la red, no indican un equipo lento.
+    const inBuffer = t => { try { const b = video.buffered; for (let i = 0; i < b.length; i++) if (t >= b.start(i) && t <= b.end(i)) return true; } catch (e) {} return false; };
+    let pendingBuffered = false;
+    video.addEventListener('seeking', () => { if (!evaluating) return; ev.issued++; if (pending && pendingBuffered) ev.aborted++; pending = performance.now(); pendingBuffered = inBuffer(video.currentTime); });
+    video.addEventListener('seeked', () => { if (!evaluating || !pending) return; ev.done++; if (pendingBuffered) ev.lat.push(performance.now() - pending); pending = 0; });
     let lto = null;
     try { lto = new PerformanceObserver(l => l.getEntries().forEach(e => { ev.lt += e.duration; })); lto.observe({ type: 'longtask', buffered: false }); } catch (e) {}
     const stop = () => { evaluating = false; if (lto) lto.disconnect(); };
@@ -1416,7 +1419,8 @@
   let lastSeekTime = 0;
   function syncVideoLimited(time) {
     const d = video.duration;
-    if (!d || isNaN(d) || video.seeking) return;
+    if (!d || isNaN(d)) return;
+    if (video.seeking && time - lastSeekTime < 0.5) return; // búsqueda colgada > 0,5 s (red atascada): se reintenta
     const cur = video.currentTime;
     const diff = targetTime - cur;
     const frameOf = t => Math.floor(t * HERO_FPS + 1e-6);
